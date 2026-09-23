@@ -48,6 +48,26 @@ func TestParseReviewFlagsProviderAndModelOverrides(t *testing.T) {
 	}
 }
 
+func TestParseReviewFlagsFetch(t *testing.T) {
+	opts, err := parseReviewFlags([]string{"--from", "main", "--to", "dev"})
+	if err != nil {
+		t.Fatalf("parseReviewFlags: %v", err)
+	}
+	if !opts.fetch {
+		t.Error("expected fetch=true by default")
+	}
+}
+
+func TestParseReviewFlagsFetchFalse(t *testing.T) {
+	opts, err := parseReviewFlags([]string{"--fetch=false"})
+	if err != nil {
+		t.Fatalf("parseReviewFlags: %v", err)
+	}
+	if opts.fetch {
+		t.Error("expected fetch=false")
+	}
+}
+
 func TestParseReviewFlagsResume(t *testing.T) {
 	opts, err := parseReviewFlags([]string{"--from", "main", "--to", "feature", "--resume", "session-123"})
 	if err != nil {

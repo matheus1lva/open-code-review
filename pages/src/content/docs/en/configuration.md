@@ -38,13 +38,15 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 ### Built-in providers
 
 The following providers ship with OCR, with the Base URL and protocol
-preset — once selected, you only need to fill in the API key. If
+preset — once selected, fill in the provider's credential if it is not
+available from the environment or login. If
 `providers.<name>.api_key` is unset, OCR falls back to the corresponding
 environment variable.
 
-| Name | Protocol | Base URL | API key env var |
+| Name | Protocol | Base URL | Credential env var / source |
 |---|---|---|---|
 | `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
+| `claude-code` | anthropic | `https://api.anthropic.com` | `CLAUDE_CODE_OAUTH_TOKEN` or Claude Code login |
 | `bedrock` | anthropic-bedrock | derived from `aws_region` | — (AWS credential chain) |
 | `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `openai-responses` | openai-responses | `https://api.openai.com/v1` | `OPENAI_RESPONSES_API_KEY` |
@@ -67,6 +69,21 @@ environment variable.
 | `siliconflow-cn`  | openai | `https://api.siliconflow.cn/v1` | `SILICONFLOW_API_KEY` |
 | `novita` | openai | `https://api.novita.ai/openai` | `NOVITA_API_KEY` |
 | `xai` | openai | `https://api.x.ai/v1` | `XAI_API_KEY` |
+
+The `claude-code` provider uses Claude Code's Anthropic OAuth subscription. Set
+`CLAUDE_CODE_OAUTH_TOKEN` (for example, from `claude setup-token`) or sign in to
+Claude Code and let OCR read its credentials. On Linux and Windows OCR reads
+`~/.claude/.credentials.json`; on macOS it also checks the `Claude Code-credentials`
+Keychain item. Then select the provider and model:
+
+```bash
+ocr config set provider claude-code
+ocr config set model claude-sonnet-4-6
+```
+
+OAuth tokens are sent as `Authorization: Bearer` with Anthropic's OAuth beta
+header. OCR does not refresh the token; run Claude Code again or export a new
+token when it expires.
 
 ### Overriding a built-in provider's Base URL
 
@@ -330,7 +347,8 @@ ocr llm test
 
 If you already have Claude Code's `ANTHROPIC_*` or OCR's own `OCR_LLM_*`
 environment variables configured, OCR picks them up automatically — no
-config file needed.
+config file needed. For Claude Code OAuth, set `CLAUDE_CODE_OAUTH_TOKEN` and
+`ANTHROPIC_MODEL`, or select the `claude-code` provider in the config file.
 
 ### Using CC-Switch
 

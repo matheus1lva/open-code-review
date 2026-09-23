@@ -49,6 +49,11 @@ func TestOfficialAPIKeyRequiredError(t *testing.T) {
 			want:     "API key is required (configure it, set providers.acme.api_key_cmd, or set $MY_KEY)",
 		},
 		{
+			name:     "OAuth",
+			provider: llm.Provider{Name: "claude-code", EnvVar: "CLAUDE_CODE_OAUTH_TOKEN", OAuth: true},
+			want:     "OAuth token is required (set $CLAUDE_CODE_OAUTH_TOKEN or sign in to Claude Code)",
+		},
+		{
 			name:     "neither",
 			provider: llm.Provider{},
 			want:     "API key is required",
@@ -74,6 +79,18 @@ func TestOfficialProviderEnvKeySet(t *testing.T) {
 	t.Setenv("OCR_TEST_SET_ENVKEY", "value")
 	if !officialProviderEnvKeySet(llm.Provider{EnvVar: "OCR_TEST_SET_ENVKEY"}) {
 		t.Error("set env var should report set")
+	}
+}
+
+func TestOfficialProviderOAuthAvailable(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")
+	if !officialProviderOAuthAvailable(llm.Provider{OAuth: true}) {
+		t.Error("OAuth provider should report available with token")
+	}
+	if officialProviderOAuthAvailable(llm.Provider{}) {
+		t.Error("non-OAuth provider should report unavailable")
 	}
 }
 

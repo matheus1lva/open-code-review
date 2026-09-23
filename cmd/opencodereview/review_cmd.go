@@ -51,6 +51,7 @@ type reviewOptions struct {
 	effort                string
 	noFilter              bool
 	preview               bool
+	fetch                 bool
 }
 
 var reviewOpts reviewOptions
@@ -66,6 +67,9 @@ var reviewCmd = &cobra.Command{
 
   # Review a branch against its base (merge-base mode)
   ocr review --from master --to dev-ref
+
+  # Range review (fetches origin first by default)
+  ocr review --from origin/main --to HEAD
 
   # Review a specific commit
   ocr review --commit abc123
@@ -139,6 +143,12 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 		return err
 	}
 	applyCLIExcludes(cc, splitPaths(opts.excludes))
+
+	if opts.fetch {
+		if err := fetchOrigin(cc.RepoDir); err != nil {
+			return err
+		}
+	}
 
 	// Security (#112): reject ref-option injection before any git invocation.
 	if err := validateReviewRefs(cc.RepoDir, opts); err != nil {

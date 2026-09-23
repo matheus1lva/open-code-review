@@ -111,6 +111,7 @@ staged + unstaged + untracked changes in the current directory's repo.
 | `--from <ref>` | — | — | Source ref to start the diff from (e.g., `main`). |
 | `--to <ref>` | — | — | Target ref to end the diff at (e.g., `feature-branch`). When set, OCR computes `merge-base(from, to)..to`. |
 | `--commit <sha>` | `-c` | — | Single commit to review (vs its parent). |
+| `--fetch` | — | `true` | Run `git fetch origin --prune` before resolving `--from`/`--to`/`--commit`. `--fetch=false` skips. No `origin` remote is a no-op. |
 | `--preview` | `-p` | `false` | Run the filter pipeline but skip the LLM. Prints the file list and exclusion reasons. Honors `--format json`; `--format sarif` is not supported (a preview has no completed findings to emit). |
 | `--no-filter` | — | `false` | Keep all review comments and skip the per-group `REVIEW_FILTER_TASK` LLM post-processing call. |
 | `--resume <session-id>` | — | — | Resume from a previous compatible range or commit review session. |
@@ -144,14 +145,16 @@ apply only to the current invocation and do not modify saved configuration:
 
 ```bash
 ocr review --provider anthropic --model claude-opus-4-6 --format json
+ocr review --provider claude-code --model claude-opus-4-6 --format json
 ocr scan --provider openai --model gpt-5.4 --format json
 ```
 
 An explicit `--provider` selects a saved entry from `providers` or
 `custom_providers` before normal source resolution. Without `--provider`, OCR
 preserves the legacy source order: saved configuration, complete `OCR_LLM_*`
-environment configuration, complete Claude Code environment configuration, then
-shell rc files. `--model` overrides the model within whichever source wins; it
+environment configuration, complete Claude Code environment configuration,
+Claude Code OAuth credentials, then shell rc files. `--model` overrides the
+model within whichever source wins; it
 does not change that source order. Incomplete strategies fall through without
 being mixed. A selected built-in provider's credentials may still come from its
 supported environment variable.

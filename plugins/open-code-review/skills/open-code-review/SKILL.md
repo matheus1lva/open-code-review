@@ -30,24 +30,43 @@ A skill for invoking [open-code-review](https://github.com/alibaba/open-code-rev
 
 ## Workflow
 
-### Step 1: Gather Business Context
+OCR reviews a **Git diff**, never the whole tree. Use `ocr review`. Do not use `ocr scan` unless the user explicitly asked to scan entire files.
 
-Analyze the review target (commits, branch, or changes) to extract concise business context. Pass this context via `--background` to improve review quality.
+### Step 1: Fetch the changes, then gather context
+
+Resolve the review target, refresh refs, then extract concise business context for `--background`.
+
+| Target | Fetch | Review command |
+|--------|--------|----------------|
+| Working copy (staged/unstaged/untracked) | none | `ocr review` |
+| Feature branch vs base | `ocr review` fetches `origin` by default | `--from origin/<base> --to <head>` |
+| Pull request | `git fetch origin <base>` and `git fetch origin pull/<n>/head` | `--from origin/<base> --to <headOid>` |
+| Single commit | fetch only if the sha is missing locally | `--commit <sha>` |
+
+Fetch leaves the working tree alone (no checkout, stash, or reset). Review by ref after fetch.
+
+```bash
+git fetch origin
+# PR:
+git fetch origin pull/<number>/head
+```
 
 ### Step 2: Run Code Review
 
-Run the OCR command with appropriate flags. **Always pass business context via `--background`** when available:
+Run `ocr review` on that diff. **Always pass business context via `--background`** when available:
 
 ```bash
 ocr review --audience agent --background "business context here" [user-args]
 ```
+
+`ocr review` always runs `git fetch origin --prune` before resolving refs (`--fetch` defaults to true; `--fetch=false` skips). Extra PR ref: `git fetch origin pull/<n>/head`.
 
 **Argument handling:**
 
 - **Background context** (RECOMMENDED): use `--background "context"` or `-b "context"` to provide business context for better review quality
 - **Default** (no user arguments): reviews staged, unstaged, and untracked changes (workspace mode)
 - **Specific commit**: use `--commit` or `-c` to review a single commit against its parent
-- **Branch comparison**: use `--from <ref>` and `--to <ref>` to review diff between two refs
+- **Branch comparison**: use `--from <ref>` and `--to <ref>` to review diff between two refs. `ocr review` fetches `origin` first.
 - **Timeout**: effective timeout per review group = `--timeout` × review rounds. Default `--timeout 15` with default effort `medium` (2 rounds) gives 30 minutes; `low`/`high` give 15/45 minutes.
 - **Concurrency**: default concurrency is 8 file workers; reduce with `--concurrency <n>` if rate limits are hit
 - **Preview mode**: use `--preview` or `-p` to preview which files will be reviewed without running the LLM
@@ -59,9 +78,9 @@ ocr review --audience agent --background "business context here" [user-args]
 | User says | Command to run |
 |-----------|---------------|
 | "review my changes" / "review the working copy" | `ocr review --audience agent -b "context"` |
-| "review this PR" / "review feature branch" | `ocr review --audience agent -b "context" --from main --to <branch>` |
+| "review this PR" / "review feature branch" | `git fetch origin pull/<n>/head` if needed, then `ocr review --audience agent -b "context" --from origin/<base> --to <head>` |
 | "review commit abc123" | `ocr review --audience agent -b "context" --commit abc123` |
-| "what would be reviewed?" (dry-run) | `ocr review --preview` |
+| "what would be reviewed?" (dry-run) | `ocr review --preview` (same `--from`/`--to`/`--commit` as the real review) |
 
 **Output mode:**
 
@@ -70,11 +89,59 @@ ocr review --audience agent --background "business context here" [user-args]
 
 **On failure:** If `ocr review` exits non-zero (e.g. an LLM connection error), do not retry blindly — consult the Troubleshooting section below for the matching fix before re-running.
 
-### Step 3: Report
+### Step 3: Triage with Jev (optional)
+
+Run this step only when `TYPESAFE_API_KEY` is set in the environment. If it is unset, skip the step silently and continue with Step 4 — never ask the user for a key.
+
+[Jev](https://docs.typesafe.ai/api) is a classification model: it answers typed questions with probabilities and generates no text. Use it to decide which findings are real before touching code. This step sends each finding's text and its `existing_code` snippet to `api.typesafe.ai`.
+
+Make one call per comment whose `severity` is not `low`. Save the comment as `finding.json` with only `path`, `category`, `severity`, `content`, `existing_code`, and `suggestion_code` (omit `thinking`), then:
+
+```bash
+jq -n --rawfile state finding.json '{
+  model: "jev-latest",
+  state: $state,
+  questions: {
+    verdict: {
+      type: "choice",
+      instructions: "Is this code review finding worth fixing?",
+      criteria: {
+        "real-bug": "Describes a concrete defect the shown code actually has",
+        "false-positive": "The claim does not hold for the shown code",
+        "nitpick": "Holds, but is style or preference with no behavioral impact"
+      }
+    },
+    severity: {
+      type: "score",
+      instructions: "How severe is the impact if this finding is left unfixed?",
+      criteria: ["low", "medium", "high", "critical"]
+    }
+  }
+}' | curl -sS --fail-with-body https://api.typesafe.ai/v1/systemone \
+  -H "Authorization: Bearer $TYPESAFE_API_KEY" \
+  -H "Content-Type: application/json" \
+  --data-binary @- \
+  | jq '{verdict: .answers.verdict.choice, confidence: .answers.verdict.confidence, severity: .answers.severity.score}'
+```
+
+`severity` is a 0–3 score over the listed levels (0 = low, 3 = critical). Apply the result:
+
+| Verdict | Confidence | Action |
+|---------|-----------|--------|
+| `real-bug` | ≥ 0.6 | Eligible for fixing; order fixes by the Jev `severity` score, highest first |
+| `false-positive` / `nitpick` | ≥ 0.6 | Report under "Dismissed by triage"; do not fix |
+| any | < 0.6 | Report under "Needs human"; do not fix without asking the user |
+
+- Never dismiss a `security` comment on Jev's verdict — move it to "Needs human" instead.
+- On HTTP 429 or 529, retry once. On any other failure (401, 422, network), stop triaging, tell the user once that triage was skipped, and continue with Step 4 as if this step had not run.
+
+### Step 4: Report
 
 OCR output includes structured `severity` (critical / high / medium / low) and `category` (bug / security / performance / maintainability / test / style / documentation / other) on each comment. Present results grouped by severity, discarding `low` severity items that are likely false positives or nitpicks.
 
-### Step 4: Fix
+If Step 3 ran, append the verdict to each item as `[real-bug p=0.91]`, and add "Needs human" and "Dismissed by triage" sections after the severity groups.
+
+### Step 5: Fix
 
 Before applying fixes, check whether the user requested automatic fixes:
 
@@ -84,6 +151,7 @@ Before applying fixes, check whether the user requested automatic fixes:
 When fixing issues and suggestions:
 
 - Focus on critical, high, and medium severity items
+- If Step 3 ran, fix only the items it marked eligible
 - Apply fixes directly to the code when safe and well-defined
 - For complex fixes requiring manual intervention, clearly describe what needs to be done
 - Always verify fixes with the user before committing
@@ -175,11 +243,14 @@ ocr rules check src/main/java/com/example/Foo.java
 
 - **LLM must be configured first** — `ocr review` will fail loudly if no LLM is reachable. See the Troubleshooting section below if this happens.
 - **Working directory matters** — `ocr review` operates on the Git repo at the current directory. Use `--repo /path/to/repo` to run from elsewhere.
+- **Diff only** — `ocr review` reviews the Git diff. `ocr scan` reviews whole files; use it only when the user asked for a full-file scan.
+- **Stale refs** — `ocr review` fetches `origin` before `--from`/`--to`. GitHub PR heads still need `git fetch origin pull/<n>/head`.
 - **Untracked files are reviewed in workspace mode** — running bare `ocr review` includes staged, unstaged, *and* untracked changes. Stage selectively if you want narrower scope.
 - **Large diffs may hit token limits** — files with very large diffs may be truncated. The default `MAX_TOKENS` is 58888 per request.
 - **Plan phase triggers at 50 lines** — diffs exceeding 50 changed lines run an extra risk-analysis phase before main review. This adds latency but improves quality.
 - **Don't pass `--audience human`** — it streams progress UI that pollutes output. Always use `--audience agent`.
 - **Comment language follows config** — set `language` config to `English` or `Chinese` (default: Chinese) to control review comment language.
+- **Jev triage leaves the machine** — Step 3 posts finding text and code snippets to `api.typesafe.ai`. It runs only when `TYPESAFE_API_KEY` is set; unset the variable to keep reviews local to the configured LLM.
 - **Avoid output truncation** — Large review runs produce verbose output. Never pipe command output to `tail` or `head` as it drops review comments from earlier sections. Use `--output <path>` and read it in full; on older CLIs, follow the **Output file** guidance above.
 
 ## Validation
@@ -224,6 +295,17 @@ ocr config set llm.auth_token <api-key>
 ocr config set llm.model claude-opus-4-6
 ocr config set llm.use_anthropic true
 ```
+
+If the user has a Claude Code subscription, they can use its OAuth login
+instead of an Anthropic API key:
+
+```bash
+ocr config set provider claude-code
+ocr config set model claude-opus-4-6
+```
+
+OCR reads `CLAUDE_CODE_OAUTH_TOKEN` or Claude Code's saved login credentials.
+It does not refresh the OAuth token.
 
 Verify connectivity with `ocr llm test`. Stop here and ask the user to provide credentials — never invent or hardcode API keys.
 

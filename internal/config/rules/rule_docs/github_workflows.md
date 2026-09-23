@@ -12,6 +12,9 @@
 - **Matrix strategy gaps**: Check that matrix combinations cover required platforms. Flag if `fail-fast` is true (default) but all matrix legs must succeed
 - **Missing `shell` specification**: When using `run:` with multi-line scripts on self-hosted runners, shell should be explicit (bash vs sh vs pwsh)
 - **Broken job dependencies**: Verify `needs:` references exist as actual job IDs in the same workflow. Check for circular dependencies
+- **Trigger rejected by a called workflow**: When a job calls a reusable workflow (`uses: org/repo/.github/workflows/x.yml@ref`), read it with context tools if available. Flag triggers in the caller (`workflow_dispatch`, `schedule`, `pull_request`) that the called workflow rejects through an event or branch gate, since those runs always fail
+- **Irreversible step before a gated step**: Flag jobs that change shared state (database migrations, releases, publishing, secret uploads) and run before a job that can reject the same event or branch. The state changes and the later job fails, so production is left half-updated
+- **Input and config names out of sync**: When the caller passes `with:` inputs, secrets, or config/project names to a reusable workflow or action, verify each name is a declared input and that required inputs are present
 - **Typos in action inputs**: Misspelled input names for actions (e.g., `fetch-detph` instead of `fetch-depth`) are silently ignored
 
 #### Reliability

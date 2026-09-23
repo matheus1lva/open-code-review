@@ -938,10 +938,21 @@ func officialProviderEnvKeySet(p llm.Provider) bool {
 	return p.EnvVar != "" && os.Getenv(p.EnvVar) != ""
 }
 
+func officialProviderOAuthAvailable(p llm.Provider) bool {
+	if !p.OAuth {
+		return false
+	}
+	token, err := llm.ClaudeCodeOAuthToken()
+	return err == nil && token != ""
+}
+
 // officialAPIKeyRequiredError mirrors the wording applyOfficialProviderConfig
 // uses for the same failure, so the interactive and non-interactive paths name
 // the same options in the same order (static key -> api_key_cmd -> env var).
 func officialAPIKeyRequiredError(p llm.Provider) string {
+	if p.OAuth {
+		return fmt.Sprintf("OAuth token is required (set $%s or sign in to Claude Code)", p.EnvVar)
+	}
 	// Each alternative is independently gated: a provider with no Name still gets
 	// the env-var hint, and vice versa. Naming api_key_cmd here is the point --
 	// the step used to reject a provider that resolves fine through a command.
@@ -1001,6 +1012,12 @@ func (m providerTUIModel) apiKeyStepCanConfirm() (ok bool, errMsg string) {
 			// Reachable when an existing config is edited: an empty key is the
 			// correct state for a provider that signs from the AWS chain.
 			return true, ""
+		}
+		if p.OAuth {
+			if officialProviderOAuthAvailable(p) {
+				return true, ""
+			}
+			return false, officialAPIKeyRequiredError(p)
 		}
 		if officialProviderEnvKeySet(p) {
 			return true, ""
@@ -1856,7 +1873,7 @@ func (m providerTUIModel) handleEnter() (tea.Model, tea.Cmd) {
 			m.formError = err.Error()
 			return m, nil
 		}
-		if m.activeTab == tabOfficial && m.currentProvider().AmbientAuth {
+		if m.activeTab == tabOfficial && (m.currentProvider().AmbientAuth || m.currentProvider().OAuth) {
 			// An ambient-auth provider has no key to collect, so the model step
 			// is the last one. Showing an API-key prompt that must be left blank
 			// would read as a step the user failed to complete.

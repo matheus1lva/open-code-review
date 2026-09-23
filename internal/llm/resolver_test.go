@@ -266,6 +266,7 @@ func clearAllEnv(t *testing.T) {
 	for _, k := range []string{
 		"OCR_LLM_URL", "OCR_LLM_TOKEN", "OCR_LLM_MODEL", "OCR_LLM_AUTH_HEADER", "OCR_USE_ANTHROPIC", "OCR_LLM_PROTOCOL",
 		"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
+		"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR",
 		"ANTHROPIC_API_KEY", "OPENAI_API_KEY",
 		"MINIMAX_GLOBAL_API_KEY", "MINIMAX_API_KEY",
 	} {
@@ -635,6 +636,51 @@ func TestResolveEndpoint_ProviderAnthropic(t *testing.T) {
 	}
 	if ep.Source != "provider:anthropic" {
 		t.Errorf("Source = %q, want %q", ep.Source, "provider:anthropic")
+	}
+}
+
+func TestResolveEndpoint_ClaudeCodeOAuthEnvironment(t *testing.T) {
+	clearAllEnv(t)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")
+	t.Setenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+
+	ep, err := ResolveEndpoint(filepath.Join(t.TempDir(), "nonexistent.json"))
+	if err != nil {
+		t.Fatalf("ResolveEndpoint: %v", err)
+	}
+	if ep.Source != "Claude Code OAuth" {
+		t.Errorf("Source = %q, want Claude Code OAuth", ep.Source)
+	}
+	if ep.URL != "https://api.anthropic.com/v1/messages" {
+		t.Errorf("URL = %q, want https://api.anthropic.com/v1/messages", ep.URL)
+	}
+	if ep.Token != "oauth-token" || ep.Model != "claude-sonnet-4-6" {
+		t.Errorf("endpoint = %+v", ep)
+	}
+	if ep.Protocol != ProtocolAnthropic || ep.AuthHeader != "authorization" || !ep.OAuth {
+		t.Errorf("protocol/auth/oauth = %q/%q/%v", ep.Protocol, ep.AuthHeader, ep.OAuth)
+	}
+}
+
+func TestResolveEndpoint_ClaudeCodeOAuthProvider(t *testing.T) {
+	clearAllEnv(t)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")
+	path, _ := writeResolverConfig(t, configFile{
+		Provider: "claude-code",
+		Providers: map[string]providerEntryConfig{
+			"claude-code": {Model: "claude-sonnet-4-6"},
+		},
+	})
+
+	ep, err := ResolveEndpoint(path)
+	if err != nil {
+		t.Fatalf("ResolveEndpoint: %v", err)
+	}
+	if ep.Provider != "claude-code" || ep.Source != "provider:claude-code" {
+		t.Errorf("provider/source = %q/%q", ep.Provider, ep.Source)
+	}
+	if ep.Token != "oauth-token" || !ep.OAuth || ep.AuthHeader != "authorization" {
+		t.Errorf("token/oauth/auth = %q/%v/%q", ep.Token, ep.OAuth, ep.AuthHeader)
 	}
 }
 

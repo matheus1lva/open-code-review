@@ -293,6 +293,15 @@ func TestCheckAPIKeyRequirement(t *testing.T) {
 	if err := checkAPIKeyRequirement("anthropic", "", "op read op://vault/key", anthropic, true); err != nil {
 		t.Errorf("key-based provider with api_key_cmd = %v, want nil", err)
 	}
+	oauth, ok := llm.LookupProvider("claude-code")
+	if !ok {
+		t.Fatal("claude-code preset not registered")
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv(oauth.EnvVar, "oauth-token")
+	if err := checkAPIKeyRequirement("claude-code", "", "", oauth, true); err != nil {
+		t.Errorf("OAuth provider with env token = %v, want nil", err)
+	}
 }
 
 // TestProviderTUIAmbientProviderSkipsAPIKeyStep pins the wizard flow: the model
@@ -338,5 +347,36 @@ func TestProviderTUIAmbientProviderSkipsAPIKeyStep(t *testing.T) {
 	}
 	if got := res.resolvedModel(); got == "" {
 		t.Error("resolvedModel is empty; want the model selected on the model step")
+	}
+}
+
+func TestProviderTUIClaudeCodeOAuthSkipsAPIKeyStep(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	m := newProviderTUI(&Config{}, "")
+	idx := -1
+	for i, p := range m.providers {
+		if p.Name == "claude-code" {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		t.Fatal("claude-code not offered in the official provider list")
+	}
+	m.officialIdx = idx
+
+	result, _ := m.Update(enterKey())
+	atModel := result.(providerTUIModel)
+	if atModel.step != stepModel {
+		t.Fatalf("after Enter on provider, step = %d, want %d (stepModel)", atModel.step, stepModel)
+	}
+	result, cmd := atModel.Update(enterKey())
+	done := result.(providerTUIModel)
+	if done.step == stepAPIKey {
+		t.Error("OAuth provider advanced to stepAPIKey; want the model step to be final")
+	}
+	if !done.confirmed || cmd == nil {
+		t.Errorf("OAuth selection confirmed=%v cmd=%v, want true and quit", done.confirmed, cmd != nil)
 	}
 }

@@ -10,7 +10,7 @@ import (
 )
 
 func TestLookupProvider_KnownProviders(t *testing.T) {
-	names := []string{"anthropic", "openai", "dashscope", "edenai"}
+	names := []string{"anthropic", "claude-code", "openai", "dashscope", "edenai"}
 	for _, name := range names {
 		p, ok := LookupProvider(name)
 		if !ok {
@@ -76,7 +76,7 @@ func TestListProviders_Order(t *testing.T) {
 	if len(providers) < 3 {
 		t.Fatalf("expected at least 3 providers, got %d", len(providers))
 	}
-	expected := []string{"anthropic", "baidu-qianfan", "bedrock", "dashscope", "dashscope-tokenplan", "deepseek", "edenai", "gemini", "hy-tokenplan", "iflytek", "kimi", "kimi-global", "litellm", "mimo", "minimax", "minimax-cn", "mistral", "novita", "ollama-cloud", "openai", "openai-responses", "siliconflow", "siliconflow-cn", "tencent-tokenhub", "volcengine", "xai", "z-ai", "z-ai-coding"}
+	expected := []string{"anthropic", "baidu-qianfan", "bedrock", "claude-code", "dashscope", "dashscope-tokenplan", "deepseek", "edenai", "gemini", "hy-tokenplan", "iflytek", "kimi", "kimi-global", "litellm", "mimo", "minimax", "minimax-cn", "mistral", "novita", "ollama-cloud", "openai", "openai-responses", "siliconflow", "siliconflow-cn", "tencent-tokenhub", "volcengine", "xai", "z-ai", "z-ai-coding"}
 	if len(providers) != len(expected) {
 		t.Fatalf("expected %d providers, got %d", len(expected), len(providers))
 	}
@@ -154,6 +154,28 @@ func TestLookupProvider_AnthropicDetails(t *testing.T) {
 	}
 	if p.EnvVar != "ANTHROPIC_API_KEY" {
 		t.Errorf("EnvVar = %q, want %q", p.EnvVar, "ANTHROPIC_API_KEY")
+	}
+}
+
+func TestLookupProvider_ClaudeCodeOAuthDetails(t *testing.T) {
+	p, ok := LookupProvider("claude-code")
+	if !ok {
+		t.Fatal("claude-code not found")
+	}
+	if p.Protocol != ProtocolAnthropic {
+		t.Errorf("Protocol = %q, want %q", p.Protocol, ProtocolAnthropic)
+	}
+	if p.BaseURL != "https://api.anthropic.com" {
+		t.Errorf("BaseURL = %q, want https://api.anthropic.com", p.BaseURL)
+	}
+	if p.AuthHeader != "authorization" {
+		t.Errorf("AuthHeader = %q, want authorization", p.AuthHeader)
+	}
+	if p.EnvVar != "CLAUDE_CODE_OAUTH_TOKEN" {
+		t.Errorf("EnvVar = %q, want CLAUDE_CODE_OAUTH_TOKEN", p.EnvVar)
+	}
+	if !p.OAuth {
+		t.Error("OAuth = false, want true")
 	}
 }
 

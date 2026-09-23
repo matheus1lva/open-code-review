@@ -41,6 +41,7 @@ ocr config set providers.anthropic.api_key sk-ant-xxxxxxxxxx
 | 이름 | 프로토콜 | Base URL | API 키 환경 변수 |
 |---|---|---|---|
 | `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
+| `claude-code` | anthropic | `https://api.anthropic.com` | `CLAUDE_CODE_OAUTH_TOKEN` 또는 Claude Code 로그인 |
 | `bedrock` | anthropic-bedrock | `aws_region`에서 결정 | — (AWS 자격 증명 체인) |
 | `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `openai-responses` | openai-responses | `https://api.openai.com/v1` | `OPENAI_RESPONSES_API_KEY` |

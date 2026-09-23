@@ -75,6 +75,10 @@ itself executes the steps. End-to-end, a single `/open-code-review`
    **Medium** / **Low** using the rubric in SKILL.md (bugs and
    security issues are High; nitpicks and likely false positives are
    silently dropped), then render a Markdown summary.
+   If `TYPESAFE_API_KEY` is set, the agent first asks
+   [Jev](https://docs.typesafe.ai/api) to triage each finding as real bug,
+   false positive, or nitpick, and only real bugs stay eligible for fixing.
+   This sends finding text and code snippets to `api.typesafe.ai`.
 7. **Fix on request.** If the user said "review **and** fix" (or
    similar), apply safe fixes to High/Medium items inline; otherwise
    ask before touching the code.

@@ -349,6 +349,7 @@ type ClientConfig struct {
 	APIKey       string            // Bearer token / API key
 	Model        string            // Default model override
 	AuthHeader   string            // Auth header name: "x-api-key", "authorization", or empty for protocol default
+	OAuth        bool              // Claude Code OAuth token; adds the required beta header
 	Timeout      time.Duration     // Request timeout
 	ExtraBody    map[string]any    // Vendor-specific fields merged into every request body
 	ExtraHeaders map[string]string // Extra HTTP headers sent with every request
@@ -432,6 +433,7 @@ func NewLLMClient(ep ResolvedEndpoint, collector *RetryCollector, raw *RawHolder
 		APIKey:         ep.Token,
 		Model:          ep.Model,
 		AuthHeader:     ep.AuthHeader,
+		OAuth:          ep.OAuth,
 		Timeout:        ep.Timeout,
 		ExtraBody:      ep.ExtraBody,
 		ExtraHeaders:   ep.ExtraHeaders,
@@ -1004,6 +1006,9 @@ func NewAnthropicClient(cfg ClientConfig) *AnthropicClient {
 			option.WithHeader(authHeader, cfg.APIKey),
 		)
 	}
+	if cfg.OAuth {
+		opts = append(opts, option.WithHeader("anthropic-beta", claudeCodeOAuthBeta))
+	}
 
 	if mw := retryCodesMiddleware(cfg.RetryCodes); mw != nil {
 		opts = append(opts, option.WithMiddleware(mw))
@@ -1434,6 +1439,12 @@ func (c *AnthropicClient) buildAnthropicParams(model string, req ChatRequest) (a
 		Messages:  messages,
 	}
 
+	if c.cfg.OAuth {
+		systemBlocks = append([]anthropic.TextBlockParam{{Text: claudeCodeOAuthSystemPrompt}}, systemBlocks...)
+	}
+	if c.cfg.OAuth {
+		systemBlocks = append([]anthropic.TextBlockParam{{Text: claudeCodeOAuthSystemPrompt}}, systemBlocks...)
+	}
 	if len(systemBlocks) > 0 {
 		systemBlocks[len(systemBlocks)-1].CacheControl = anthropic.NewCacheControlEphemeralParam()
 		params.System = systemBlocks

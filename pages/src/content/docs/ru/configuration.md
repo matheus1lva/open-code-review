@@ -48,6 +48,7 @@ API-ключ. Если `providers.<name>.api_key` не задан, OCR испо�
 | Имя | Протокол | Базовый URL | Переменная окружения для API-ключа |
 |---|---|---|---|
 | `anthropic` | anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
+| `claude-code` | anthropic | `https://api.anthropic.com` | `CLAUDE_CODE_OAUTH_TOKEN` или вход в Claude Code |
 | `bedrock` | anthropic-bedrock | определяется `aws_region` | — (цепочка учётных данных AWS) |
 | `openai` | openai | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | `openai-responses` | openai-responses | `https://api.openai.com/v1` | `OPENAI_RESPONSES_API_KEY` |

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +25,7 @@ type ResolvedEndpoint struct {
 	Provider     string
 	Protocol     string            // canonical protocol name (see protocol.go); resolver normalizes aliases
 	AuthHeader   string            // Anthropic auth header: "x-api-key" or "authorization"
+	OAuth        bool              // Claude Code OAuth token; adds the required beta header
 	Source       string            // human-readable config source label
 	ExtraBody    map[string]any    // vendor-specific request body fields
 	ExtraHeaders map[string]string // extra HTTP headers for the LLM request
@@ -68,9 +71,18 @@ const (
 
 // Environment variable names from Claude Code configuration.
 const (
-	envCCBaseURL = "ANTHROPIC_BASE_URL"
-	envCCToken   = "ANTHROPIC_AUTH_TOKEN"
-	envCCModel   = "ANTHROPIC_MODEL"
+	envCCBaseURL    = "ANTHROPIC_BASE_URL"
+	envCCToken      = "ANTHROPIC_AUTH_TOKEN"
+	envCCModel      = "ANTHROPIC_MODEL"
+	envCCOAuthToken = "CLAUDE_CODE_OAUTH_TOKEN"
+	envCCConfigDir  = "CLAUDE_CONFIG_DIR"
+)
+
+const (
+	defaultAnthropicBaseURL     = "https://api.anthropic.com"
+	claudeCodeOAuthBeta         = "oauth-2025-04-20"
+	claudeCodeOAuthSystemPrompt = "You are Claude Code, Anthropic's official CLI for Claude."
+	claudeCodeKeychainService   = "Claude Code-credentials"
 )
 
 // ResolveOptions controls per-run endpoint resolution overrides.
@@ -130,6 +142,7 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 		{"OCR config file", func() (ResolvedEndpoint, bool, error) { return tryOCRConfig(configPath, opts) }},
 		{"OCR environment", func() (ResolvedEndpoint, bool, error) { return tryOCREnv(opts.Model) }},
 		{"Claude Code environment", func() (ResolvedEndpoint, bool, error) { return tryCCEnv(opts.Model) }},
+		{"Claude Code OAuth", func() (ResolvedEndpoint, bool, error) { return tryCCOAuth(opts.Model) }},
 		{"Shell rc file", func() (ResolvedEndpoint, bool, error) { return tryShellRC(opts.Model) }},
 	}
 
@@ -146,7 +159,7 @@ func ResolveEndpointWithOptions(configPath string, opts ResolveOptions) (Resolve
 		}
 	}
 
-	return ResolvedEndpoint{}, fmt.Errorf("no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL, ~/.opencodereview/config.json, or ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN/ANTHROPIC_MODEL must be set")
+	return ResolvedEndpoint{}, fmt.Errorf("no valid LLM endpoint configured; configure an OCR endpoint, a saved provider, Claude Code's ANTHROPIC_* variables, or Claude Code OAuth via CLAUDE_CODE_OAUTH_TOKEN / ~/.claude/.credentials.json with a model")
 }
 
 // envOverrides holds the global OCR_LLM_* overrides that apply to whichever
@@ -427,6 +440,13 @@ func tryProviderConfig(cfg configFile, modelOverride string) (ResolvedEndpoint, 
 			apiKey = v
 		}
 	}
+	if apiKey == "" && apiKeyCmd == "" && isPreset && preset.OAuth {
+		var err error
+		apiKey, err = ClaudeCodeOAuthToken()
+		if err != nil {
+			return ResolvedEndpoint{}, false, fmt.Errorf("provider %q: %w", cfg.Provider, err)
+		}
+	}
 	var url, protocol, authHeader, model string
 	var extraBody map[string]any
 
@@ -585,6 +605,7 @@ func tryProviderConfig(cfg configFile, modelOverride string) (ResolvedEndpoint, 
 		Provider:     cfg.Provider,
 		Protocol:     protocol,
 		AuthHeader:   authHeader,
+		OAuth:        isPreset && preset.OAuth,
 		Source:       "provider:" + cfg.Provider,
 		ExtraBody:    extraBody,
 		ExtraHeaders: extraHeaders,
@@ -698,7 +719,7 @@ func tryLegacyLlmConfig(cfg configFile, modelOverride string) (ResolvedEndpoint,
 	}, true, nil
 }
 
-// tryCCEnv reads Claude Code environment variables.
+// tryCCEnv reads Claude Code's bearer-token environment variables.
 func tryCCEnv(modelOverride string) (ResolvedEndpoint, bool, error) {
 	baseURL := os.Getenv(envCCBaseURL)
 	token := os.Getenv(envCCToken)
@@ -714,6 +735,104 @@ func tryCCEnv(modelOverride string) (ResolvedEndpoint, bool, error) {
 
 	// Claude Code environment tokens are OAuth/Bearer-style credentials.
 	return ResolvedEndpoint{URL: url, Token: token, Model: model, Protocol: ProtocolAnthropic, AuthHeader: "authorization", Source: "Claude Code environment"}, true, nil
+}
+
+// ClaudeCodeOAuthToken returns the configured Claude Code OAuth access token.
+// CLAUDE_CODE_OAUTH_TOKEN is preferred because it is the supported way to pass
+// a token to scripts. When it is absent, the token from Claude Code's local
+// credentials store is used if one is available. The token is never refreshed
+// here; Claude Code must be run again when its short-lived login expires.
+func ClaudeCodeOAuthToken() (string, error) {
+	if token := strings.TrimSpace(os.Getenv(envCCOAuthToken)); token != "" {
+		return token, nil
+	}
+
+	path, err := claudeCodeCredentialsPath()
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			data, keychainErr := claudeCodeKeychainCredentials()
+			if keychainErr != nil {
+				return "", keychainErr
+			}
+			if len(data) == 0 {
+				return "", nil
+			}
+			return parseClaudeCodeOAuthToken(data, "macOS Keychain")
+		}
+		return "", fmt.Errorf("read Claude Code credentials %q: %w", path, err)
+	}
+	return parseClaudeCodeOAuthToken(data, path)
+}
+
+func parseClaudeCodeOAuthToken(data []byte, source string) (string, error) {
+	var credentials struct {
+		ClaudeAIOAuth struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	if err := json.Unmarshal(data, &credentials); err != nil {
+		return "", fmt.Errorf("parse Claude Code credentials from %s: %w", source, err)
+	}
+	return strings.TrimSpace(credentials.ClaudeAIOAuth.AccessToken), nil
+}
+
+// claudeCodeKeychainCredentials reads the credential item Claude Code uses on
+// macOS. The command's stderr is intentionally discarded because a missing
+// keychain item is a normal unauthenticated state, not a resolver error.
+func claudeCodeKeychainCredentials() ([]byte, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, nil
+	}
+	data, err := exec.Command("security", "find-generic-password", "-s", claudeCodeKeychainService, "-w").Output()
+	if err != nil {
+		return nil, nil
+	}
+	return data, nil
+}
+
+func claudeCodeCredentialsPath() (string, error) {
+	if configDir := strings.TrimSpace(os.Getenv(envCCConfigDir)); configDir != "" {
+		return filepath.Join(configDir, ".credentials.json"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find Claude Code home: %w", err)
+	}
+	return filepath.Join(home, ".claude", ".credentials.json"), nil
+}
+
+// tryCCOAuth resolves Claude Code's OAuth token with the Anthropic Messages
+// endpoint. A model is still required because Claude Code's token does not
+// identify which model OCR should use.
+func tryCCOAuth(modelOverride string) (ResolvedEndpoint, bool, error) {
+	token, err := ClaudeCodeOAuthToken()
+	if err != nil {
+		return ResolvedEndpoint{}, false, err
+	}
+	model := os.Getenv(envCCModel)
+	if modelOverride != "" {
+		model = modelOverride
+	}
+	if token == "" || model == "" {
+		return ResolvedEndpoint{}, false, nil
+	}
+	baseURL := os.Getenv(envCCBaseURL)
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = defaultAnthropicBaseURL
+	}
+	return ResolvedEndpoint{
+		URL:        ensureMessagesSuffix(baseURL),
+		Token:      token,
+		Model:      model,
+		Protocol:   ProtocolAnthropic,
+		AuthHeader: "authorization",
+		OAuth:      true,
+		Source:     "Claude Code OAuth",
+	}, true, nil
 }
 
 // tryShellRC parses ~/.zshrc and ~/.bashrc for ANTHROPIC_* exports.
@@ -748,7 +867,7 @@ func shellRCFiles() []string {
 	return valid
 }
 
-var exportRe = regexp.MustCompile(`^export\s+(ANTHROPIC_\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(.+))\s*$`)
+var exportRe = regexp.MustCompile(`^export\s+((?:ANTHROPIC_\w+)|CLAUDE_CODE_OAUTH_TOKEN)\s*=\s*(?:"([^"]*)"|'([^']*)'|(.+))\s*$`)
 
 var modelSuffixRe = regexp.MustCompile(`\[\d+m\]$`)
 
@@ -762,7 +881,7 @@ func parseShellRC(path, modelOverride string) (ResolvedEndpoint, bool, error) {
 		return ResolvedEndpoint{}, false, nil
 	}
 
-	var baseURL, token, model string
+	var baseURL, token, oauthToken, model string
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		matches := exportRe.FindStringSubmatch(line)
@@ -784,6 +903,8 @@ func parseShellRC(path, modelOverride string) (ResolvedEndpoint, bool, error) {
 			baseURL = value
 		case "ANTHROPIC_AUTH_TOKEN":
 			token = value
+		case "CLAUDE_CODE_OAUTH_TOKEN":
+			oauthToken = value
 		case "ANTHROPIC_MODEL":
 			model = value
 		}
@@ -792,7 +913,24 @@ func parseShellRC(path, modelOverride string) (ResolvedEndpoint, bool, error) {
 		model = modelOverride
 	}
 
-	if baseURL == "" || token == "" || model == "" {
+	if model == "" {
+		return ResolvedEndpoint{}, false, nil
+	}
+	if token == "" && oauthToken != "" {
+		if baseURL == "" {
+			baseURL = defaultAnthropicBaseURL
+		}
+		return ResolvedEndpoint{
+			URL:        ensureMessagesSuffix(baseURL),
+			Token:      oauthToken,
+			Model:      model,
+			Protocol:   ProtocolAnthropic,
+			AuthHeader: "authorization",
+			OAuth:      true,
+			Source:     "Shell rc file",
+		}, true, nil
+	}
+	if baseURL == "" || token == "" {
 		return ResolvedEndpoint{}, false, nil
 	}
 

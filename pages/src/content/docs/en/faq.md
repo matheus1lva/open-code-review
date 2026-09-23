@@ -14,9 +14,9 @@ the steps you ran and the full output.
 ### `no valid LLM endpoint configured`
 
 ```
-no valid LLM endpoint configured; one of OCR_LLM_URL/OCR_LLM_TOKEN/OCR_LLM_MODEL,
-~/.opencodereview/config.json, or ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN/
-ANTHROPIC_MODEL must be set
+no valid LLM endpoint configured; configure an OCR endpoint, a saved provider,
+Claude Code's ANTHROPIC_* variables, or Claude Code OAuth via
+CLAUDE_CODE_OAUTH_TOKEN / ~/.claude/.credentials.json with a model
 ```
 
 OCR ran the full endpoint-resolution chain ([Configuration](../configuration/#reuse-existing-environment-variables))
@@ -27,6 +27,8 @@ and didn't find a complete `(URL, token, model)` triple. Either:
 - Export `OCR_LLM_URL` / `OCR_LLM_TOKEN` / `OCR_LLM_MODEL`, **or**
 - Export `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` /
   `ANTHROPIC_MODEL` if you already use Claude Code.
+- Select the `claude-code` provider and set `CLAUDE_CODE_OAUTH_TOKEN`, or sign
+  in to Claude Code so OCR can read its saved OAuth credentials.
 
 Then `ocr llm test` to verify connectivity before retrying the review.
 

@@ -139,6 +139,29 @@ func TestRequireGitRepo_Invalid(t *testing.T) {
 	}
 }
 
+func TestFetchOrigin_NoOrigin(t *testing.T) {
+	dir := initTestGitRepo(t)
+	if err := fetchOrigin(dir); err != nil {
+		t.Fatalf("expected skip without origin, got %v", err)
+	}
+}
+
+func TestFetchOrigin_WithOrigin(t *testing.T) {
+	dir := initTestGitRepo(t)
+	bare := t.TempDir()
+	cmd := exec.Command("git", "clone", "--bare", dir, bare)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("bare clone: %v: %s", err, out)
+	}
+	cmd = exec.Command("git", "-C", dir, "remote", "add", "origin", bare)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("remote add: %v: %s", err, out)
+	}
+	if err := fetchOrigin(dir); err != nil {
+		t.Fatalf("fetchOrigin: %v", err)
+	}
+}
+
 func TestValidateReviewRefs_ValidCommit(t *testing.T) {
 	dir := initTestGitRepo(t)
 	err := validateReviewRefs(dir, reviewOptions{commit: "HEAD"})

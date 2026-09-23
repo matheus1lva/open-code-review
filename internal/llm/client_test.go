@@ -453,11 +453,14 @@ func TestAnthropicClient_UsesConfiguredAuthorizationHeader(t *testing.T) {
 	})
 
 	_, err := client.CompletionsWithCtx(context.Background(), ChatRequest{
-		Messages:  []Message{{Role: "user", Content: "ping"}},
+		Messages:  []Message{{Role: "system", Content: "review code"}, {Role: "user", Content: "ping"}},
 		MaxTokens: 64,
 	})
 	if err != nil {
 		t.Fatalf("CompletionsWithCtx: %v", err)
+	}
+	if len(gotBody.System) != 2 || gotBody.System[0].Text != claudeCodeOAuthSystemPrompt || gotBody.System[1].Text != "review code" {
+		t.Errorf("system blocks = %+v, want Claude Code identity first then caller prompt", gotBody.System)
 	}
 	if gotAuthorization != "Bearer oauth-token" {
 		t.Errorf("Authorization = %q, want %q", gotAuthorization, "Bearer oauth-token")
@@ -506,6 +509,58 @@ func TestAnthropicClient_DefaultsToAuthorizationHeader(t *testing.T) {
 	}
 	if gotXAPIKey != "" {
 		t.Errorf("X-Api-Key = %q, want empty", gotXAPIKey)
+	}
+}
+
+func TestAnthropicClient_ClaudeCodeOAuthHeaders(t *testing.T) {
+	var gotAuthorization, gotAPIKey, gotBeta string
+	var gotBody struct {
+		System []struct {
+			Text string `json:"text"`
+		} `json:"system"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuthorization = r.Header.Get("Authorization")
+		gotAPIKey = r.Header.Get("X-Api-Key")
+		gotBeta = r.Header.Get("anthropic-beta")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"id":"msg_test",
+			"type":"message",
+			"role":"assistant",
+			"model":"claude-test",
+			"content":[{"type":"text","text":"ok"}],
+			"stop_reason":"end_turn",
+			"usage":{"input_tokens":1,"output_tokens":1}
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewAnthropicClient(ClientConfig{
+		URL:        server.URL + "/v1/messages",
+		APIKey:     "oauth-token",
+		Model:      "claude-test",
+		AuthHeader: "authorization",
+		OAuth:      true,
+	})
+
+	_, err := client.CompletionsWithCtx(context.Background(), ChatRequest{
+		Messages:  []Message{{Role: "user", Content: "ping"}},
+		MaxTokens: 64,
+	})
+	if err != nil {
+		t.Fatalf("CompletionsWithCtx: %v", err)
+	}
+	if gotAuthorization != "Bearer oauth-token" {
+		t.Errorf("Authorization = %q, want %q", gotAuthorization, "Bearer oauth-token")
+	}
+	if gotAPIKey != "" {
+		t.Errorf("X-Api-Key = %q, want empty", gotAPIKey)
+	}
+	if gotBeta != claudeCodeOAuthBeta {
+		t.Errorf("anthropic-beta = %q, want %q", gotBeta, claudeCodeOAuthBeta)
 	}
 }
 

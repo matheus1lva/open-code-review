@@ -66,6 +66,9 @@ SKILL.md 是一个 prompt：当调用方 agent 加载它时，由 agent 自身�
 6. **分类与报告。** 用 SKILL.md 中的标准把 JSON 评论分为 **High** /
    **Medium** / **Low**（bug 与安全问题为 High；吹毛求疵与疑似误报被静默丢弃），
    再渲染 Markdown 摘要。
+   若设置了 `TYPESAFE_API_KEY`，agent 会先调用 [Jev](https://docs.typesafe.ai/api)
+   将每条发现判定为真实缺陷、误报或吹毛求疵，仅真实缺陷可进入修复。
+   此步骤会把发现文本和代码片段发送到 `api.typesafe.ai`。
 7. **按需修复。** 若用户说“评审**并**修复”（或类似），对 High/Medium 项内联
    应用安全修复；否则修改代码前先询问。
 

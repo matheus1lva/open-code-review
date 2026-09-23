@@ -247,6 +247,15 @@ func checkAPIKeyRequirement(providerName, apiKey, apiKeyCmd string, preset llm.P
 	switch {
 	case isPreset && preset.AmbientAuth:
 		return nil
+	case isPreset && preset.OAuth:
+		token, err := llm.ClaudeCodeOAuthToken()
+		if err != nil {
+			return fmt.Errorf("OAuth credentials for provider %s could not be read: %w", providerName, err)
+		}
+		if token == "" {
+			return fmt.Errorf("OAuth token is required for provider %s (set $CLAUDE_CODE_OAUTH_TOKEN or sign in to Claude Code)", providerName)
+		}
+		return nil
 	case isPreset && preset.EnvVar != "":
 		if os.Getenv(preset.EnvVar) == "" {
 			return fmt.Errorf("API key is required for provider %s (configure it, set providers.%s.api_key_cmd, or set $%s)", providerName, providerName, preset.EnvVar)

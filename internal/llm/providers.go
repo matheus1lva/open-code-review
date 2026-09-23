@@ -24,7 +24,8 @@ type Provider struct {
 	Protocol    string
 	BaseURL     string
 	AuthHeader  string // Anthropic-only; empty for OpenAI-compatible
-	EnvVar      string // environment variable name for API key fallback
+	EnvVar      string // environment variable name for credential fallback
+	OAuth       bool   // credentials are Claude Code OAuth tokens, not API keys
 	Models      []string
 
 	// AmbientAuth marks a provider whose credentials come from the
@@ -43,6 +44,23 @@ var registry = []Provider{
 		BaseURL:     "https://api.anthropic.com",
 		AuthHeader:  "x-api-key",
 		EnvVar:      "ANTHROPIC_API_KEY",
+		Models: []string{
+			"claude-opus-5",
+			"claude-sonnet-5",
+			"claude-opus-4-8",
+			"claude-opus-4-7",
+			"claude-opus-4-6",
+			"claude-sonnet-4-6",
+		},
+	},
+	{
+		Name:        "claude-code",
+		DisplayName: "Claude Code (OAuth)",
+		Protocol:    ProtocolAnthropic,
+		BaseURL:     "https://api.anthropic.com",
+		AuthHeader:  "authorization",
+		EnvVar:      "CLAUDE_CODE_OAUTH_TOKEN",
+		OAuth:       true,
 		Models: []string{
 			"claude-opus-5",
 			"claude-sonnet-5",

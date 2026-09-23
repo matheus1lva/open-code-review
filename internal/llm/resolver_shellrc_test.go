@@ -61,3 +61,26 @@ func TestTryShellRC(t *testing.T) {
 		t.Errorf("model override not applied: %q", ep.Model)
 	}
 }
+
+func TestTryShellRC_ClaudeCodeOAuth(t *testing.T) {
+	home := t.TempDir()
+	setTestHome(t, home)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+
+	rc := "export CLAUDE_CODE_OAUTH_TOKEN='oauth-token'\n" +
+		"export ANTHROPIC_MODEL=claude-sonnet-4-6\n"
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o644); err != nil {
+		t.Fatalf("write .zshrc: %v", err)
+	}
+
+	ep, ok, err := tryShellRC("")
+	if err != nil || !ok {
+		t.Fatalf("tryShellRC() = ok:%v err:%v, want true,nil", ok, err)
+	}
+	if ep.URL != "https://api.anthropic.com/v1/messages" || ep.Token != "oauth-token" {
+		t.Errorf("resolved endpoint = %+v", ep)
+	}
+	if !ep.OAuth || ep.AuthHeader != "authorization" {
+		t.Errorf("OAuth/auth = %v/%q, want true/authorization", ep.OAuth, ep.AuthHeader)
+	}
+}

@@ -4,6 +4,9 @@
 package llm
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -67,4 +70,87 @@ func TestTryCCEnv(t *testing.T) {
 			t.Fatalf("tryCCEnv should miss on empty token: ok=%v err=%v", ok, err)
 		}
 	})
+}
+
+func TestClaudeCodeOAuthToken_EnvironmentOverridesCredentialsFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	credentialsPath := filepath.Join(home, ".claude", ".credentials.json")
+	if err := os.MkdirAll(filepath.Dir(credentialsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentialsPath, []byte(`{"claudeAiOauth":{"accessToken":"file-token"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "  env-token  ")
+
+	token, err := ClaudeCodeOAuthToken()
+	if err != nil {
+		t.Fatalf("ClaudeCodeOAuthToken: %v", err)
+	}
+	if token != "env-token" {
+		t.Errorf("token = %q, want env-token", token)
+	}
+}
+
+func TestClaudeCodeOAuthToken_ReadsConfigDirCredentials(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	configDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	data, err := json.Marshal(map[string]any{
+		"claudeAiOauth": map[string]string{"accessToken": "file-token"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, ".credentials.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := ClaudeCodeOAuthToken()
+	if err != nil {
+		t.Fatalf("ClaudeCodeOAuthToken: %v", err)
+	}
+	if token != "file-token" {
+		t.Errorf("token = %q, want file-token", token)
+	}
+}
+
+func TestClaudeCodeOAuthToken_InvalidCredentials(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	configDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	if err := os.WriteFile(filepath.Join(configDir, ".credentials.json"), []byte("not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ClaudeCodeOAuthToken(); err == nil {
+		t.Fatal("ClaudeCodeOAuthToken should reject malformed credentials")
+	}
+}
+
+func TestTryCCOAuth(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-token")
+	t.Setenv("ANTHROPIC_BASE_URL", "")
+	t.Setenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+
+	ep, ok, err := tryCCOAuth("")
+	if err != nil || !ok {
+		t.Fatalf("tryCCOAuth: ok=%v err=%v", ok, err)
+	}
+	if ep.URL != "https://api.anthropic.com/v1/messages" {
+		t.Errorf("URL = %q, want https://api.anthropic.com/v1/messages", ep.URL)
+	}
+	if ep.Token != "oauth-token" || ep.Model != "claude-sonnet-4-6" {
+		t.Errorf("endpoint = %+v", ep)
+	}
+	if ep.Protocol != ProtocolAnthropic || ep.AuthHeader != "authorization" || !ep.OAuth {
+		t.Errorf("protocol/auth/oauth = %q/%q/%v", ep.Protocol, ep.AuthHeader, ep.OAuth)
+	}
+
+	ep, ok, err = tryCCOAuth("claude-opus-4-6")
+	if err != nil || !ok || ep.Model != "claude-opus-4-6" {
+		t.Fatalf("tryCCOAuth override: endpoint=%+v ok=%v err=%v", ep, ok, err)
+	}
 }

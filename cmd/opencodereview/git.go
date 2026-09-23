@@ -31,3 +31,21 @@ func getCommitMessage(repoDir, commit string) (string, error) {
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// fetchOrigin updates remote-tracking refs from origin. Remote name is
+// hardcoded so --fetch cannot be turned into an arbitrary git fetch.
+// No origin remote: skip (local-only / unborn remotes).
+func fetchOrigin(repoDir string) error {
+	if _, err := runGitCmdStdout(repoDir, "remote", "get-url", "origin"); err != nil {
+		return nil
+	}
+	out, err := runGitCmd(repoDir, "fetch", "--prune", "origin")
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("git fetch origin failed: %s", msg)
+		}
+		return fmt.Errorf("git fetch origin failed: %w", err)
+	}
+	return nil
+}
