@@ -68,6 +68,7 @@ tool window strip and can start a review.
 ```bash
 ./gradlew build          # compile Kotlin + npm install + npm run build (bundles the webview)
 ./gradlew test           # run unit tests
+./gradlew test -PskipFrontend=true   # run unit tests without rebuilding the webview
 ./gradlew runIde         # launch a sandbox IDE with the plugin
 ./gradlew buildPlugin    # produce a distributable .zip (see "Build a release package")
 ```
